@@ -1,0 +1,94 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**.zip'
+      - '.github/workflows/android-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Extract and build every Android project ZIP
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/linkpuls-work" "$GITHUB_WORKSPACE/apk-output"
+          shopt -s nullglob
+          archives=( "$GITHUB_WORKSPACE"/*.zip )
+          if [ ${#archives[@]} -eq 0 ]; then
+            echo "No .zip project archive found in repository root."
+            exit 1
+          fi
+
+          built=0
+          for archive in "${archives[@]}"; do
+            name="$(basename "$archive" .zip)"
+            dest="$RUNNER_TEMP/linkpuls-work/$name"
+            mkdir -p "$dest"
+            echo "::group::Extracting $name"
+            unzip -q "$archive" -d "$dest"
+            echo "::endgroup::"
+
+            settings_file="$(find "$dest" -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
+            if [ -z "$settings_file" ]; then
+              echo "Could not find settings.gradle or settings.gradle.kts inside $name."
+              echo "This ZIP may not contain a complete Android Studio/Gradle project."
+              continue
+            fi
+
+            project_dir="$(dirname "$settings_file")"
+            echo "::group::Building $name from $project_dir"
+            if [ -f "$project_dir/gradlew" ]; then
+              chmod +x "$project_dir/gradlew"
+              ( cd "$project_dir" && ./gradlew --no-daemon assembleDebug )
+            else
+              ( cd "$project_dir" && gradle --no-daemon assembleDebug )
+            fi
+            echo "::endgroup::"
+
+            while IFS= read -r -d '' apk; do
+              cp "$apk" "$GITHUB_WORKSPACE/apk-output/${name}-$(basename "$apk")"
+              built=$((built + 1))
+            done < <(find "$project_dir" -type f -path '*/build/outputs/apk/debug/*.apk' -print0)
+          done
+
+          if [ "$built" -eq 0 ]; then
+            echo "No debug APK was produced. Check whether the ZIPs contain valid Gradle Android projects."
+            exit 1
+          fi
+
+          echo "Built $built APK file(s)."
+
+      - name: Upload APK files
+        uses: actions/upload-artifact@v4
+        with:
+          name: LinkPuls-debug-apks
+          path: apk-output/*.apk
+          if-no-files-found: error
+          retention-days: 14
