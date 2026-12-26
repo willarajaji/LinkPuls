@@ -101,7 +101,7 @@ jobs:
 
             project_dir="$(dirname "$settings_file")"
             echo "::group::Building $name from $project_dir"
-            if [ -f "$project_dir/gradlew" ]; then
+            if [ -f "$project_dir/gradlew" ] && [ -f "$project_dir/gradle/wrapper/gradle-wrapper.jar" ]; then
               chmod +x "$project_dir/gradlew"
               ( cd "$project_dir" && ./gradlew --no-daemon assembleDebug )
             else
