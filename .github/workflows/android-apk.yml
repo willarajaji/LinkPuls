@@ -40,7 +40,30 @@ jobs:
             echo "Android SDK sdkmanager was not found."
             exit 1
           fi
-          yes | "$SDKMANAGER" --licenses >/dev/null
+          # Feed license confirmations through stdin. Avoid piping from yes,
+          # which can exit with SIGPIPE when sdkmanager closes stdin early.
+          "$SDKMANAGER" --licenses >/dev/null <<'LICENSES'
+          y
+          y
+          y
+          y
+          y
+          y
+          y
+          y
+          y
+          y
+          y
+          y
+          y
+          y
+          y
+          y
+          y
+          y
+          y
+          y
+          LICENSES
           "$SDKMANAGER" "platform-tools" "platforms;android-35" "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0"
 
       - name: Set up Gradle
